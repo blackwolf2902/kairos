@@ -1,10 +1,8 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kairos_core::chrono::{
-    DateTime, Datelike, Local, Months, NaiveDate, NaiveDateTime, Timelike,
-};
+use kairos_core::chrono::{DateTime, Datelike, Local, Months, NaiveDate, NaiveDateTime, Timelike};
 use kairos_core::{
-    Phase, Status, Task, format_due, format_duration, local_ts, minutes_before, remind_at,
+    Phase, Status, Task, TaskId, format_due, format_duration, local_ts, minutes_before, remind_at,
 };
 use kairos_proto::{Request, Response, send};
 use ratatui::{
@@ -66,7 +64,7 @@ struct App {
     tasks: Vec<Task>,
     list: ListState,
     phase: Option<(Phase, Option<i64>)>, // None = daemon unreachable
-    tracking: Option<i64>,               // task id being time-tracked
+    tracking: Option<TaskId>,            // task being time-tracked
     input: Option<Draft>,                // Some = typing the title or estimate
     pending: Option<Pending>,            // task under construction
     picker: Option<Picker>,
@@ -85,7 +83,10 @@ fn status_color(s: Status) -> Color {
 }
 
 fn now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
 }
 
 fn mmss(secs: i64) -> String {
@@ -93,7 +94,10 @@ fn mmss(secs: i64) -> String {
 }
 
 fn from_ts(ts: i64) -> NaiveDateTime {
-    DateTime::from_timestamp(ts, 0).unwrap().with_timezone(&Local).naive_local()
+    DateTime::from_timestamp(ts, 0)
+        .unwrap()
+        .with_timezone(&Local)
+        .naive_local()
 }
 
 fn to_ts(dt: NaiveDateTime) -> Option<i64> {
@@ -106,7 +110,11 @@ fn bump(dt: NaiveDateTime, field: usize, dir: i32) -> NaiveDateTime {
     use kairos_core::chrono::Duration as D;
     let months = |n: u32| {
         let m = Months::new(n);
-        if dir > 0 { dt.checked_add_months(m) } else { dt.checked_sub_months(m) }
+        if dir > 0 {
+            dt.checked_add_months(m)
+        } else {
+            dt.checked_sub_months(m)
+        }
     };
     let d = i64::from(dir);
     match field {
@@ -136,13 +144,24 @@ impl App {
             send(&Request::ListTasks { all: false }),
             send(&Request::TimerStatus),
         ) {
-            (Ok(Response::Tasks(t)), Ok(Response::Timer { phase, remaining, tracking })) => {
+            (
+                Ok(Response::Tasks(t)),
+                Ok(Response::Timer {
+                    phase,
+                    remaining,
+                    tracking,
+                }),
+            ) => {
                 self.tasks = t;
                 self.phase = Some((phase, remaining));
                 self.tracking = tracking;
                 let last = self.tasks.len().checked_sub(1);
                 // keep the selection valid after tasks disappear (e.g. marked done)
-                let sel = self.list.selected().map(|i| Some(i.min(last?))).unwrap_or(None);
+                let sel = self
+                    .list
+                    .selected()
+                    .map(|i| Some(i.min(last?)))
+                    .unwrap_or(None);
                 self.list.select(sel.or(last.map(|_| 0)));
             }
             (Err(e), _) | (_, Err(e)) => {
@@ -162,8 +181,11 @@ impl App {
         }
     }
 
-    fn selected_id(&self) -> Option<i64> {
-        self.list.selected().and_then(|i| self.tasks.get(i)).map(|t| t.id)
+    fn selected_id(&self) -> Option<TaskId> {
+        self.list
+            .selected()
+            .and_then(|i| self.tasks.get(i))
+            .map(|t| t.id)
     }
 
     /// Pickers are done: remember the reminder and ask for the estimate.
@@ -171,7 +193,10 @@ impl App {
         self.picker = None;
         if let Some(p) = &mut self.pending {
             p.remind_before_mins = remind_before_mins;
-            self.input = Some(Draft { estimate: true, ..Default::default() });
+            self.input = Some(Draft {
+                estimate: true,
+                ..Default::default()
+            });
         }
     }
 
@@ -209,8 +234,16 @@ impl App {
         }
         self.msg.clear();
         self.input = None;
-        self.pending = Some(Pending { title, due: None, remind_before_mins: None });
-        self.picker = Some(Picker { target: Target::Due, dt: next_hour(), field: 2 });
+        self.pending = Some(Pending {
+            title,
+            due: None,
+            remind_before_mins: None,
+        });
+        self.picker = Some(Picker {
+            target: Target::Due,
+            dt: next_hour(),
+            field: 2,
+        });
     }
 
     /// Enter on a picker: Due -> open Remind; Remind -> validate and finish.
@@ -303,7 +336,11 @@ impl App {
             // toggle time tracking on the selected task
             KeyCode::Char('t') => {
                 if let Some(id) = self.selected_id() {
-                    let next = if self.tracking == Some(id) { None } else { Some(id) };
+                    let next = if self.tracking == Some(id) {
+                        None
+                    } else {
+                        Some(id)
+                    };
                     self.act(Request::Track { id: next });
                 }
             }
@@ -335,15 +372,29 @@ impl App {
             Some((p, rem)) => {
                 let focus = matches!(p, Phase::Focus { .. });
                 (
-                    format!("{} {}", if focus { "focus" } else { "break" }, mmss(rem.unwrap_or(0))),
+                    format!(
+                        "{} {}",
+                        if focus { "focus" } else { "break" },
+                        mmss(rem.unwrap_or(0))
+                    ),
                     if focus { PEACH } else { GREEN },
                 )
             }
         };
-        let mut timer_line = vec![Span::styled(label, Style::new().fg(color).add_modifier(Modifier::BOLD))];
-        if let Some(task) = self.tracking.and_then(|id| self.tasks.iter().find(|t| t.id == id)) {
+        let mut timer_line = vec![Span::styled(
+            label,
+            Style::new().fg(color).add_modifier(Modifier::BOLD),
+        )];
+        if let Some(task) = self
+            .tracking
+            .and_then(|id| self.tasks.iter().find(|t| t.id == id))
+        {
             timer_line.push(Span::styled(
-                format!("    ⏱ {}  {}", task.title, format_duration(task.spent_secs)),
+                format!(
+                    "    Tracking: {}  {}",
+                    task.title,
+                    format_duration(task.spent_secs)
+                ),
                 Style::new().fg(GREEN),
             ));
         }
@@ -356,8 +407,7 @@ impl App {
         let items = self.tasks.iter().map(|task| {
             let tracked = self.tracking == Some(task.id);
             let mut spans = vec![
-                Span::styled(if tracked { "⏱ " } else { "  " }, Style::new().fg(GREEN)),
-                Span::styled(format!("#{} ", task.id), Style::new().fg(OVERLAY0)),
+                Span::styled(if tracked { "● " } else { "  " }, Style::new().fg(GREEN)),
                 Span::styled(
                     format!("[{}] ", task.status.as_str()),
                     Style::new().fg(status_color(task.status)),
@@ -370,7 +420,13 @@ impl App {
                     None => (format_duration(task.spent_secs), SUBTEXT0),
                     Some(e) => {
                         let used = task.spent_secs as f64 / (f64::from(e.max(1)) * 60.0);
-                        let c = if used > 1.0 { RED } else if used > 0.8 { PEACH } else { GREEN };
+                        let c = if used > 1.0 {
+                            RED
+                        } else if used > 0.8 {
+                            PEACH
+                        } else {
+                            GREEN
+                        };
                         (format!("{} / {e}m", format_duration(task.spent_secs)), c)
                     }
                 };
@@ -383,7 +439,10 @@ impl App {
                     m if m < 60 => PEACH,
                     _ => SUBTEXT0,
                 };
-                spans.push(Span::styled(format!("  due {}", format_due(d)), Style::new().fg(c)));
+                spans.push(Span::styled(
+                    format!("  due {}", format_due(d)),
+                    Style::new().fg(c),
+                ));
                 if let Some(r) = task.remind_before_mins {
                     let verb = if task.reminded { "reminded" } else { "remind" };
                     spans.push(Span::styled(
@@ -406,13 +465,21 @@ impl App {
         let line = match &self.input {
             Some(d) => Line::from(vec![
                 Span::styled(
-                    if d.estimate { "estimate in minutes (enter = none): " } else { "title: " },
+                    if d.estimate {
+                        "estimate in minutes (enter = none): "
+                    } else {
+                        "title: "
+                    },
                     Style::new().fg(MAUVE),
                 ),
                 Span::raw(format!("{}▏", d.buf)),
                 if self.msg.is_empty() {
                     Span::styled(
-                        if d.estimate { "  (enter add task, esc cancel)" } else { "  (enter next, esc cancel)" },
+                        if d.estimate {
+                            "  (enter add task, esc cancel)"
+                        } else {
+                            "  (enter next, esc cancel)"
+                        },
                         Style::new().fg(OVERLAY0),
                     )
                 } else {
@@ -421,15 +488,23 @@ impl App {
             ]),
             None if !self.msg.is_empty() => Line::styled(self.msg.clone(), Style::new().fg(RED)),
             None => Line::from(
-                [("j/k", "move"), ("a", "add"), ("d", "done"), ("t", "track"), ("s", "focus"), ("x", "stop"), ("q", "quit")]
-                    .into_iter()
-                    .flat_map(|(k, v)| {
-                        [
-                            Span::styled(k, Style::new().fg(MAUVE).add_modifier(Modifier::BOLD)),
-                            Span::styled(format!(" {v}  "), Style::new().fg(SUBTEXT0)),
-                        ]
-                    })
-                    .collect::<Vec<_>>(),
+                [
+                    ("j/k", "move"),
+                    ("a", "add"),
+                    ("d", "done"),
+                    ("t", "track"),
+                    ("s", "focus"),
+                    ("x", "stop"),
+                    ("q", "quit"),
+                ]
+                .into_iter()
+                .flat_map(|(k, v)| {
+                    [
+                        Span::styled(k, Style::new().fg(MAUVE).add_modifier(Modifier::BOLD)),
+                        Span::styled(format!(" {v}  "), Style::new().fg(SUBTEXT0)),
+                    ]
+                })
+                .collect::<Vec<_>>(),
             ),
         };
         f.render_widget(Paragraph::new(line), footer);
@@ -486,7 +561,10 @@ fn draw_picker(f: &mut ratatui::Frame, p: &Picker, msg: &str) {
     for day in 1..=days {
         let date = first.with_day(day).unwrap();
         let style = if day == dt.day() {
-            Style::new().bg(MAUVE).fg(MANTLE).add_modifier(Modifier::BOLD)
+            Style::new()
+                .bg(MAUVE)
+                .fg(MANTLE)
+                .add_modifier(Modifier::BOLD)
         } else if date == today {
             Style::new().fg(PEACH).add_modifier(Modifier::UNDERLINED)
         } else {
@@ -503,7 +581,10 @@ fn draw_picker(f: &mut ratatui::Frame, p: &Picker, msg: &str) {
         row.push(span);
         col += width;
         if col >= 21 {
-            lines.push(Line::from(std::mem::replace(&mut row, vec![Span::raw(pad.clone())])));
+            lines.push(Line::from(std::mem::replace(
+                &mut row,
+                vec![Span::raw(pad.clone())],
+            )));
             col = 0;
         }
     }
@@ -517,7 +598,10 @@ fn draw_picker(f: &mut ratatui::Frame, p: &Picker, msg: &str) {
     // YYYY-MM-DD  HH:MM with the active field highlighted
     let field = |i: usize, text: String| {
         let style = if p.field == i {
-            Style::new().bg(MAUVE).fg(MANTLE).add_modifier(Modifier::BOLD)
+            Style::new()
+                .bg(MAUVE)
+                .fg(MANTLE)
+                .add_modifier(Modifier::BOLD)
         } else {
             Style::new().fg(TEXT)
         };
@@ -581,12 +665,18 @@ mod tests {
     use super::*;
 
     fn dt(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> NaiveDateTime {
-        NaiveDate::from_ymd_opt(y, mo, d).unwrap().and_hms_opt(h, mi, 0).unwrap()
+        NaiveDate::from_ymd_opt(y, mo, d)
+            .unwrap()
+            .and_hms_opt(h, mi, 0)
+            .unwrap()
     }
 
     #[test]
     fn rejects_empty_title() {
-        let mut app = App { input: Some(Draft::default()), ..Default::default() };
+        let mut app = App {
+            input: Some(Draft::default()),
+            ..Default::default()
+        };
         app.submit_title();
         assert!(app.input.is_some() && app.picker.is_none());
         app.input.as_mut().unwrap().buf = "  t ".into();
@@ -598,8 +688,16 @@ mod tests {
     #[test]
     fn finishing_pickers_asks_for_estimate() {
         let mut app = App {
-            pending: Some(Pending { title: "t".into(), due: None, remind_before_mins: None }),
-            picker: Some(Picker { target: Target::Due, dt: dt(2026, 12, 28, 10, 0), field: 2 }),
+            pending: Some(Pending {
+                title: "t".into(),
+                due: None,
+                remind_before_mins: None,
+            }),
+            picker: Some(Picker {
+                target: Target::Due,
+                dt: dt(2026, 12, 28, 10, 0),
+                field: 2,
+            }),
             ..Default::default()
         };
         app.on_key(KeyCode::Char('n')); // no due date
@@ -626,7 +724,11 @@ mod tests {
                 due: Some(to_ts(dt(2026, 12, 28, 10, 0)).unwrap()),
                 remind_before_mins: None,
             }),
-            picker: Some(Picker { target: Target::Remind, dt: dt(2026, 12, 28, 11, 0), field: 3 }),
+            picker: Some(Picker {
+                target: Target::Remind,
+                dt: dt(2026, 12, 28, 11, 0),
+                field: 3,
+            }),
             ..Default::default()
         };
         app.confirm_picker();
@@ -638,7 +740,11 @@ mod tests {
     fn picker_renders_calendar_and_time() {
         use ratatui::{Terminal, backend::TestBackend};
         let mut term = Terminal::new(TestBackend::new(60, 20)).unwrap();
-        let p = Picker { target: Target::Due, dt: dt(2026, 12, 28, 14, 30), field: 2 };
+        let p = Picker {
+            target: Target::Due,
+            dt: dt(2026, 12, 28, 14, 30),
+            field: 2,
+        };
         term.draw(|f| draw_picker(f, &p, "")).unwrap();
         let screen: Vec<String> = term
             .backend()
@@ -655,7 +761,11 @@ mod tests {
         let header = screen.iter().find(|l| l.contains("Mo Tu")).unwrap();
         let first = screen.iter().find(|l| l.contains(" 1  2  3")).unwrap();
         // "1" sits right under "Tu": same column as the T of "Tu" + 1
-        assert_eq!(first.find('1').unwrap(), header.find("Tu").unwrap() + 1, "{text}");
+        assert_eq!(
+            first.find('1').unwrap(),
+            header.find("Tu").unwrap() + 1,
+            "{text}"
+        );
     }
 
     #[test]

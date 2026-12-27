@@ -1,16 +1,20 @@
-use kairos_core::{Db, Pomodoro};
+use kairos_core::{Db, Pomodoro, TaskId};
 use kairos_proto::{Request, Response};
 
 pub struct State {
     pub db: Db,
     pub pomo: Pomodoro,
     /// Task being time-tracked and the timestamp up to which its time is already saved.
-    pub tracking: Option<(i64, i64)>,
+    pub tracking: Option<(TaskId, i64)>,
 }
 
 impl State {
     pub fn new(db: Db, pomo: Pomodoro) -> Self {
-        Self { db, pomo, tracking: None }
+        Self {
+            db,
+            pomo,
+            tracking: None,
+        }
     }
 
     /// Save the time elapsed on the tracked task since the last flush. Called every
@@ -32,7 +36,10 @@ pub fn handle(state: &mut State, req: Request, now: i64) -> Response {
             due_at,
             remind_before_mins,
             estimate_mins,
-        } => match state.db.add(&title, due_at, remind_before_mins, estimate_mins) {
+        } => match state
+            .db
+            .add(&title, due_at, remind_before_mins, estimate_mins)
+        {
             Ok(t) => Response::Task(t),
             Err(e) => Response::Failed(e.to_string()),
         },
@@ -103,7 +110,7 @@ mod tests {
         State::new(Db::open_in_memory().unwrap(), Pomodoro::new(25, 5))
     }
 
-    fn add(s: &mut State, title: &str) -> i64 {
+    fn add(s: &mut State, title: &str) -> TaskId {
         let req = Request::AddTask {
             title: title.into(),
             due_at: None,
@@ -137,8 +144,26 @@ mod tests {
     #[test]
     fn done_unknown_id_fails() {
         let mut s = state();
-        let r = handle(&mut s, Request::DoneTask { id: 999 }, 0);
+        let r = handle(
+            &mut s,
+            Request::DoneTask {
+                id: TaskId::new_v4(),
+            },
+            0,
+        );
         assert!(matches!(r, Response::Failed(_)));
+    }
+
+    #[test]
+    fn invalid_task_is_rejected_with_a_message() {
+        let mut s = state();
+        let req = Request::AddTask {
+            title: "  ".into(),
+            due_at: None,
+            remind_before_mins: None,
+            estimate_mins: None,
+        };
+        assert!(matches!(handle(&mut s, req, 0), Response::Failed(m) if m.contains("title")));
     }
 
     #[test]
@@ -182,7 +207,13 @@ mod tests {
         let mut s = state();
         let id = add(&mut s, "a");
         assert!(matches!(
-            handle(&mut s, Request::Track { id: Some(999) }, 0),
+            handle(
+                &mut s,
+                Request::Track {
+                    id: Some(TaskId::new_v4())
+                },
+                0
+            ),
             Response::Failed(_)
         ));
         handle(&mut s, Request::Track { id: Some(id) }, 0);

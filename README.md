@@ -52,5 +52,12 @@ In the pickers: `←/→` field, `↑/↓` change, `Enter` confirm, `n` skip, `E
 cargo test
 ```
 
+## Contributing
+`main` is the default branch and is protected. Work like this:
+1. `git switch main && git pull` before starting anything new.
+2. Create a feature branch, commit, and push it.
+3. Open a pull request into `main`. CI runs `Test` (rustfmt, clippy, tests) and `Build` (every crate).
+4. A PR can be merged only when both checks pass. Never push to `main` directly.
+
 ## Status
 Early development; the protocol and database schema may change.

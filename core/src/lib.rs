@@ -2,23 +2,26 @@ mod db;
 mod due;
 mod pomodoro;
 
-// use core::error;
-// use std::error;
-
-pub use db::{Db, Status, Task};
 pub use chrono;
+pub use db::{Db, MAX_ESTIMATE_MINS, MAX_REMIND_MINS, MAX_TITLE_CHARS, Status, Task};
 pub use due::{
     end_of_today, format_due, format_duration, local_ts, minutes_before, parse_due, parse_due_now,
     remind_at,
 };
 pub use pomodoro::{Event, Phase, Pomodoro};
+pub use uuid::Uuid;
+
+/// Identifies a task, stable across devices.
+pub type TaskId = Uuid;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("DataBase Error: {0}")]
+    #[error("database error: {0}")]
     Sqlite(#[from] rusqlite::Error),
-    #[error("Task {0} not Found")]
-    NotFound(i64),
+    #[error("task {0} not found")]
+    NotFound(Uuid),
+    #[error("{0}")]
+    Invalid(&'static str),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

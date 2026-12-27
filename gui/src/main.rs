@@ -1,14 +1,15 @@
 use std::time::Duration;
 
+use gpui_kit::assets::IconName; // full Lucide catalog (1800+ icons)
 use gpui_kit::component::date_picker::{DatePicker, DatePickerState, DateTime};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::time_field::TimePrecision;
-use gpui_kit::component::{Theme, ThemeMode};
+use gpui_kit::component::{Icon, Sizable, Theme, ThemeMode};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use kairos_core::{
-    Phase, Status, Task, end_of_today, format_due, format_duration, local_ts, minutes_before,
-    remind_at,
+    Phase, Status, Task, TaskId, end_of_today, format_due, format_duration, local_ts,
+    minutes_before, remind_at,
 };
 use kairos_proto::{Request, Response, send};
 
@@ -100,12 +101,12 @@ impl View {
         }
     }
 
-    fn glyph(self) -> &'static str {
+    fn icon(self) -> IconName {
         match self {
-            View::Inbox => "▤",
-            View::Today => "★",
-            View::Upcoming => "◷",
-            View::Completed => "✓",
+            View::Inbox => IconName::Inbox,
+            View::Today => IconName::Sun,
+            View::Upcoming => IconName::Calendar,
+            View::Completed => IconName::CircleCheck,
         }
     }
 
@@ -124,7 +125,7 @@ impl View {
 struct KairosApp {
     tasks: Vec<Task>, // every task, done included; views filter client-side
     timer: Option<(Phase, Option<i64>)>, // None = daemon unreachable
-    tracking: Option<i64>,               // task id being time-tracked
+    tracking: Option<TaskId>, // task being time-tracked
     view: View,
     msg: String,
     title: Entity<InputState>,
@@ -156,7 +157,8 @@ fn picked_ts(state: &Entity<DatePickerState>, cx: &App) -> Option<i64> {
 
 impl KairosApp {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let title = cx.new(|cx| InputState::new(window, cx).placeholder("Add a task…  press Enter"));
+        let title =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Add a task…  press Enter"));
         let due = picker(window, cx);
         let remind = picker(window, cx);
         let estimate = cx.new(|cx| InputState::new(window, cx).placeholder("Estimate (min)"));
@@ -178,7 +180,9 @@ impl KairosApp {
                     this.refresh();
                     cx.notify();
                 });
-                cx.background_executor().timer(Duration::from_millis(500)).await;
+                cx.background_executor()
+                    .timer(Duration::from_millis(500))
+                    .await;
             }
         })
         .detach();
@@ -201,7 +205,14 @@ impl KairosApp {
             send(&Request::ListTasks { all: true }),
             send(&Request::TimerStatus),
         ) {
-            (Ok(Response::Tasks(t)), Ok(Response::Timer { phase, remaining, tracking })) => {
+            (
+                Ok(Response::Tasks(t)),
+                Ok(Response::Timer {
+                    phase,
+                    remaining,
+                    tracking,
+                }),
+            ) => {
                 self.tasks = t;
                 self.timer = Some((phase, remaining));
                 self.tracking = tracking;
@@ -228,7 +239,11 @@ impl KairosApp {
         let due = picked_ts(&self.due, cx);
         let remind = picked_ts(&self.remind, cx);
         let est_text = self.estimate.read(cx).value().trim().to_owned();
-        let estimate = if est_text.is_empty() { Ok(None) } else { est_text.parse::<u32>().map(Some) };
+        let estimate = if est_text.is_empty() {
+            Ok(None)
+        } else {
+            est_text.parse::<u32>().map(Some)
+        };
 
         // the reminder is picked as a time, stored as "minutes before due"
         let before = match (due, remind) {
@@ -254,7 +269,9 @@ impl KairosApp {
                     input.update(cx, |s, cx| s.set_value("", window, cx));
                 }
                 for p in [&self.due, &self.remind] {
-                    p.update(cx, |s, cx| s.set_date_time(DateTime::Single(None), window, cx));
+                    p.update(cx, |s, cx| {
+                        s.set_date_time(DateTime::Single(None), window, cx)
+                    });
                 }
             }
         }
@@ -285,7 +302,11 @@ impl KairosApp {
                 this.view = view;
                 cx.notify();
             }))
-            .child(div().w(px(16.)).text_color(rgb(if active { MAUVE } else { OVERLAY0 })).child(view.glyph()))
+            .child(Icon::new(view.icon()).small().text_color(rgb(if active {
+                MAUVE
+            } else {
+                OVERLAY0
+            })))
             .child(
                 div()
                     .flex_1()
@@ -293,12 +314,27 @@ impl KairosApp {
                     .when(active, |d| d.font_weight(FontWeight::SEMIBOLD))
                     .child(view.name()),
             )
-            .child(div().text_xs().text_color(rgb(OVERLAY0)).child(self.count(view).to_string()))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(OVERLAY0))
+                    .child(self.count(view).to_string()),
+            )
     }
 
-    fn pill(id: impl Into<ElementId>, label: &'static str, hex: u32, filled: bool) -> Stateful<Div> {
+    fn pill(
+        id: impl Into<ElementId>,
+        icon: Option<IconName>,
+        label: &'static str,
+        hex: u32,
+        filled: bool,
+    ) -> Stateful<Div> {
+        let fg = if filled { MANTLE } else { hex };
         div()
             .id(id)
+            .flex()
+            .items_center()
+            .gap_1()
             .px_3()
             .py_1()
             .rounded_md()
@@ -306,8 +342,13 @@ impl KairosApp {
             .text_sm()
             .font_weight(FontWeight::SEMIBOLD)
             .when(filled, |d| d.bg(rgb(hex)).text_color(rgb(MANTLE)))
-            .when(!filled, |d| d.border_1().border_color(rgb(hex)).text_color(rgb(hex)))
+            .when(!filled, |d| {
+                d.border_1().border_color(rgb(hex)).text_color(rgb(hex))
+            })
             .hover(|d| d.opacity(0.85))
+            .when_some(icon, |d, i| {
+                d.child(Icon::new(i).small().text_color(rgb(fg)))
+            })
             .child(label)
     }
 
@@ -334,15 +375,30 @@ impl KairosApp {
             .border_1()
             .border_color(rgb(SURFACE0))
             .child(div().text_xs().text_color(rgb(SUBTEXT0)).child(label))
-            .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(rgb(color)).child(time))
+            .child(
+                div()
+                    .text_3xl()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(color))
+                    .child(time),
+            )
             .when_some(
-                self.tracking.and_then(|id| self.tasks.iter().find(|t| t.id == id)),
+                self.tracking
+                    .and_then(|id| self.tasks.iter().find(|t| t.id == id)),
                 |d, task| {
                     d.child(
                         div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
                             .text_xs()
                             .text_color(rgb(GREEN))
-                            .child(format!("⏱ {} · {}", task.title, format_duration(task.spent_secs))),
+                            .child(Icon::new(IconName::Play).small().text_color(rgb(GREEN)))
+                            .child(format!(
+                                "{} · {}",
+                                task.title,
+                                format_duration(task.spent_secs)
+                            )),
                     )
                 },
             )
@@ -351,14 +407,15 @@ impl KairosApp {
                     .flex()
                     .gap_2()
                     .child(
-                        Self::pill("start", "Start", MAUVE, true)
-                            .on_click(cx.listener(|this, _, _, cx| {
+                        Self::pill("start", Some(IconName::Play), "Start", MAUVE, true).on_click(
+                            cx.listener(|this, _, _, cx| {
                                 this.act(Request::StartTimer);
                                 cx.notify();
-                            })),
+                            }),
+                        ),
                     )
                     .child(
-                        Self::pill("stop", "Stop", SUBTEXT0, false)
+                        Self::pill("stop", Some(IconName::Square), "Stop", SUBTEXT0, false)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.act(Request::StopTimer);
                                 cx.notify();
@@ -401,14 +458,18 @@ impl KairosApp {
 
     // ---- main ----------------------------------------------------------
 
-    fn chip(text: String, hex: u32) -> Div {
+    fn chip(icon: IconName, text: String, hex: u32) -> Div {
         div()
+            .flex()
+            .items_center()
+            .gap_1()
             .px_2()
             .py_0p5()
             .rounded_full()
             .text_xs()
             .bg(tint(hex, 0.15))
             .text_color(rgb(hex))
+            .child(Icon::new(icon).xsmall().text_color(rgb(hex)))
             .child(text)
     }
 
@@ -418,7 +479,17 @@ impl KairosApp {
 
         let mut chips = div().flex().items_center().gap_2();
         if task.status != Status::Todo && !done {
-            chips = chips.child(Self::chip(task.status.as_str().replace('_', " "), status_color(task.status)));
+            let icon = match task.status {
+                Status::InProgress => IconName::Loader,
+                Status::Blocked => IconName::Ban,
+                Status::Skipped => IconName::SkipForward,
+                _ => IconName::CircleDot,
+            };
+            chips = chips.child(Self::chip(
+                icon,
+                task.status.as_str().replace('_', " "),
+                status_color(task.status),
+            ));
         }
         if task.spent_secs > 0 || task.estimate_mins.is_some() {
             // green while under the estimate, peach near it, red once over
@@ -426,11 +497,17 @@ impl KairosApp {
                 None => (format_duration(task.spent_secs), SUBTEXT0),
                 Some(e) => {
                     let used = task.spent_secs as f64 / (f64::from(e.max(1)) * 60.0);
-                    let hex = if used > 1.0 { RED } else if used > 0.8 { PEACH } else { GREEN };
+                    let hex = if used > 1.0 {
+                        RED
+                    } else if used > 0.8 {
+                        PEACH
+                    } else {
+                        GREEN
+                    };
                     (format!("{} / {e}m", format_duration(task.spent_secs)), hex)
                 }
             };
-            chips = chips.child(Self::chip(format!("⏱ {text}"), hex));
+            chips = chips.child(Self::chip(IconName::Timer, text, hex));
         }
         if let Some(d) = task.due_at {
             // show the actual date/time; color alone signals urgency
@@ -441,23 +518,30 @@ impl KairosApp {
                 m if m < 60 => PEACH,
                 _ => BLUE,
             };
-            chips = chips.child(Self::chip(format!("Due {}", format_due(d)), hex));
+            chips = chips.child(Self::chip(IconName::CalendarClock, format_due(d), hex));
             if let Some(r) = task.remind_before_mins {
-                let verb = if task.reminded { "Reminded" } else { "Remind" };
-                chips = chips.child(Self::chip(format!("{verb} {}", format_due(remind_at(d, r))), MAUVE));
+                let icon = if task.reminded {
+                    IconName::BellRing
+                } else {
+                    IconName::Bell
+                };
+                chips = chips.child(Self::chip(icon, format_due(remind_at(d, r)), MAUVE));
             }
         }
 
         // circular checkbox: click to complete
         let check = div()
-            .id(("check", id as usize))
+            .id(SharedString::from(format!("check-{id}")))
             .size(px(20.))
             .flex_none()
             .rounded_full()
             .border_2()
             .border_color(rgb(if done { GREEN } else { OVERLAY0 }))
             .when(done, |d| d.bg(rgb(GREEN)))
-            .when(!done, |d| d.cursor_pointer().hover(|d| d.border_color(rgb(GREEN)).bg(tint(GREEN, 0.2))))
+            .when(!done, |d| {
+                d.cursor_pointer()
+                    .hover(|d| d.border_color(rgb(GREEN)).bg(tint(GREEN, 0.2)))
+            })
             .when(!done, |d| {
                 d.on_click(cx.listener(move |this, _, _, cx| {
                     this.act(Request::DoneTask { id });
@@ -494,19 +578,27 @@ impl KairosApp {
                 let tracked = self.tracking == Some(id);
                 d.child(
                     Self::pill(
-                        ("track", id as usize),
-                        if tracked { "⏸ Tracking" } else { "▶ Track" },
+                        SharedString::from(format!("track-{id}")),
+                        Some(if tracked {
+                            IconName::Pause
+                        } else {
+                            IconName::Play
+                        }),
+                        if tracked { "Tracking" } else { "Track" },
                         GREEN,
                         tracked,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let next = if this.tracking == Some(id) { None } else { Some(id) };
+                        let next = if this.tracking == Some(id) {
+                            None
+                        } else {
+                            Some(id)
+                        };
                         this.act(Request::Track { id: next });
                         cx.notify();
                     })),
                 )
             })
-            .child(div().text_xs().text_color(rgb(SURFACE1)).child(format!("#{id}")))
     }
 
     fn quick_add(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -527,7 +619,9 @@ impl KairosApp {
                     .items_center()
                     .child(
                         div().flex_1().child(
-                            DatePicker::new(&self.due).placeholder("Due date & time").cleanable(true),
+                            DatePicker::new(&self.due)
+                                .placeholder("Due date & time")
+                                .cleanable(true),
                         ),
                     )
                     .child(
@@ -539,7 +633,7 @@ impl KairosApp {
                     )
                     .child(div().w(px(130.)).child(Input::new(&self.estimate)))
                     .child(
-                        Self::pill("add", "Add task", MAUVE, true)
+                        Self::pill("add", Some(IconName::Plus), "Add task", MAUVE, true)
                             .on_click(cx.listener(|this, _, window, cx| this.add_task(window, cx))),
                     ),
             )
@@ -550,7 +644,12 @@ impl Render for KairosApp {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let eod = end_of_today();
         let view = self.view;
-        let visible: Vec<Task> = self.tasks.iter().filter(|t| view.matches(t, eod)).cloned().collect();
+        let visible: Vec<Task> = self
+            .tasks
+            .iter()
+            .filter(|t| view.matches(t, eod))
+            .cloned()
+            .collect();
         let empty = visible.is_empty();
         let rows: Vec<_> = visible.iter().map(|t| self.task_row(t, cx)).collect();
         let sidebar = self.sidebar(cx);
@@ -576,8 +675,17 @@ impl Render for KairosApp {
                             .flex()
                             .items_baseline()
                             .gap_3()
-                            .child(div().text_2xl().font_weight(FontWeight::BOLD).child(view.name()))
-                            .child(div().text_color(rgb(OVERLAY0)).child(format!("{} tasks", rows.len()))),
+                            .child(
+                                div()
+                                    .text_2xl()
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(view.name()),
+                            )
+                            .child(
+                                div()
+                                    .text_color(rgb(OVERLAY0))
+                                    .child(format!("{} tasks", rows.len())),
+                            ),
                     )
                     .child(quick_add)
                     .child(
@@ -589,10 +697,19 @@ impl Render for KairosApp {
                             .overflow_y_scroll()
                             .children(rows)
                             .when(empty, |d| {
-                                d.items_center().justify_center().text_color(rgb(OVERLAY0)).child("Nothing here — enjoy the quiet.")
+                                d.items_center()
+                                    .justify_center()
+                                    .text_color(rgb(OVERLAY0))
+                                    .child("Nothing here — enjoy the quiet.")
                             }),
                     )
-                    .child(div().h(px(20.)).text_sm().text_color(rgb(RED)).child(self.msg.clone())),
+                    .child(
+                        div()
+                            .h(px(20.))
+                            .text_sm()
+                            .text_color(rgb(RED))
+                            .child(self.msg.clone()),
+                    ),
             )
     }
 }
