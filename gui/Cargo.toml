@@ -1,0 +1,9 @@
+[package]
+name = "kairos-gui"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gpui-kit = "1.1.0"
+kairos-core = { version = "0.1.0", path = "../core" }
+kairos-proto = { version = "0.1.0", path = "../proto" }

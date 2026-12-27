@@ -1,0 +1,9 @@
+[package]
+name = "kairos-tui"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+kairos-core = { version = "0.1.0", path = "../core" }
+kairos-proto = { version = "0.1.0", path = "../proto" }
+ratatui = "0.30.2"

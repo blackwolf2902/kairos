@@ -1,0 +1,14 @@
+# Build output
+target/
+
+# Local-only dev notes (not published)
+ROADMAP.md
+
+# Local databases, env files and editor/OS noise
+*.db
+*.db-journal
+.env
+.env.*
+.DS_Store
+.idea/
+.vscode/
