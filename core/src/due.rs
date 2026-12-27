@@ -38,11 +38,19 @@ fn parse_absolute(
     if let Some(t) = time(s) {
         let dt = local(today.and_time(t))?;
         // already passed today -> tomorrow
-        let dt = if dt <= now { local((today + Duration::days(1)).and_time(t))? } else { dt };
+        let dt = if dt <= now {
+            local((today + Duration::days(1)).and_time(t))?
+        } else {
+            dt
+        };
         return Some(dt.timestamp());
     }
     if let Some(rest) = s.strip_prefix("tomorrow") {
-        let t = if rest.trim().is_empty() { at_default } else { time(rest.trim())? };
+        let t = if rest.trim().is_empty() {
+            at_default
+        } else {
+            time(rest.trim())?
+        };
         return Some(local((today + Duration::days(1)).and_time(t))?.timestamp());
     }
     if let Some((d, t)) = s.split_once(' ') {
@@ -107,7 +115,10 @@ mod tests {
         Local.with_ymd_and_hms(2026, 12, 27, 10, 0, 0).unwrap()
     }
     fn at(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> i64 {
-        Local.with_ymd_and_hms(y, mo, d, h, mi, 0).unwrap().timestamp()
+        Local
+            .with_ymd_and_hms(y, mo, d, h, mi, 0)
+            .unwrap()
+            .timestamp()
     }
 
     #[test]
@@ -124,9 +135,15 @@ mod tests {
         assert_eq!(parse_due("18:30", now()), Some(at(2026, 12, 27, 18, 30)));
         assert_eq!(parse_due("09:00", now()), Some(at(2026, 12, 28, 9, 0))); // passed -> tomorrow
         assert_eq!(parse_due("tomorrow", now()), Some(at(2026, 12, 28, 9, 0)));
-        assert_eq!(parse_due("tomorrow 7:15", now()), Some(at(2026, 12, 28, 7, 15)));
+        assert_eq!(
+            parse_due("tomorrow 7:15", now()),
+            Some(at(2026, 12, 28, 7, 15))
+        );
         assert_eq!(parse_due("2026-12-31", now()), Some(at(2026, 12, 31, 9, 0)));
-        assert_eq!(parse_due("2026-12-31 18:30", now()), Some(at(2026, 12, 31, 18, 30)));
+        assert_eq!(
+            parse_due("2026-12-31 18:30", now()),
+            Some(at(2026, 12, 31, 18, 30))
+        );
     }
 
     #[test]
